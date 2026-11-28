@@ -125,7 +125,9 @@ def scan_url_stix(request: Request, url_request: URLRequest):
                 "pattern": f"[url:value = '{url_request.url}']",
                 "pattern_type": "stix",
                 "valid_from": now_iso,
-                "x_sentinel_iocs": result['details'].get('network_iocs', {})
+                "x_sentinel_iocs": result['details'].get('network_iocs', {}),
+                "x_sentinel_zero_trust": result.get("zero_trust_assessment", {}),
+                "x_sentinel_deepfake_advisory": result.get("deepfake_warning")
             }
         ]
     }
@@ -182,7 +184,7 @@ async def scan_qr_code(request: Request, file: UploadFile = File(...)):
         if not validators.url(qr_url):
             return JSONResponse(status_code=400, content={"error": f"Invalid URL inside QR code: {qr_url[:100]}"})
 
-        result = analyze_url(qr_url)
+        result = analyze_url(qr_url, is_quishing=True)
         database.save_scan(result["url"], result["risk_score"], result["verdict"])
         return result
         

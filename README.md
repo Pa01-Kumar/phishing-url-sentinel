@@ -36,6 +36,15 @@ Combines machine learning predictions with heuristic penalties to generate a ris
 - Redirect tracing
 - User feedback mechanism
 - Persistent scan history
+- PDF & STIX 2.1 threat intelligence reports
+
+### 6. Modern Threat Landscape Defense (Zero-Trust & Multi-Modal)
+
+- **Zero-Trust Architecture Assessment:** Evaluates every target on a 0–100 Trust Index across four 25-point pillars (*Identity & Domain*, *Cryptographic Assurance*, *Infrastructure Hygiene*, and *Content Integrity*) with postures (`TRUSTED`, `VERIFY FIRST`, `CONDITIONAL / HIGH RISK`, `DENY / UNTRUSTED`).
+- **Quishing (QR Code Phishing) Detection:** Supports drag-and-drop and uploaded QR code decoding, flagging `is_quishing` attack vectors and URL shortener evasion (`bit.ly`, `qrco.de`, etc.).
+- **AiTM & MFA Bypass Kit Detection:** Inspects redirect chains and HTML payloads for Adversary-in-the-Middle phishing kits (`Evilginx`, `Tycoon`, `Muraena`, `Greatness`, `Storm-1167`, `Phishlets`).
+- **Adversarial Prompt Injection Detection:** Scans email text and web page payloads for prompt injection patterns targeting AI assistants and automated security pipelines.
+- **GenAI & Deepfake Impersonation Advisory:** Automatically surfaces strategic advisories when brand typosquatting, visual cloning, or email brand impersonation is detected.
 
 ## Tech Stack
 

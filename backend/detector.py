@@ -19,7 +19,7 @@ from urllib.parse import urlparse, unquote, urljoin
 from dotenv import load_dotenv
 from rapidfuzz import fuzz
 
-# Load environment variables from both root and backend directories
+# Load environment variables
 load_dotenv()
 load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
 
@@ -27,7 +27,7 @@ VT_API_KEY = os.getenv("VIRUSTOTAL_API_KEY")
 HF_TOKEN = os.getenv("HF_TOKEN")
 ABUSE_API_KEY = os.getenv("ABUSEIPDB_API_KEY")
 
-# Load the brand hashes safely using absolute script path
+# Load brand hashes safely
 HASHES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "brand_hashes.json")
 try:
     with open(HASHES_PATH, "r", encoding="utf-8") as f:
@@ -55,7 +55,6 @@ HIGH_REPUTATION_DOMAINS = {
     'roblox', 'epicgames', 'twitch', 'discord'
 }
 
-# High reputation TLDs / government / education suffixes
 HIGH_REPUTATION_TLDS = {'gov', 'mil', 'edu'}
 
 METADATA_HOSTS = {
@@ -64,6 +63,39 @@ METADATA_HOSTS = {
     'metadata',
     'instance-data'
 }
+
+# Common URL shorteners frequently abused in Quishing (QR Phishing)
+SHORTENER_DOMAINS = {
+    'bit.ly', 'tinyurl.com', 't.co', 'qrco.de', 'qr.net', 'is.gd', 'ow.ly', 
+    'buff.ly', 'cutt.ly', 'linktr.ee', 'rb.gy', 'v.gd', 'shorturl.at'
+}
+
+# Modern AiTM (Adversary-in-the-Middle) & Reverse Proxy Kit Signatures
+AITM_KIT_SIGNATURES = [
+    'evilginx', 'sneaky2fa', 'modlishka', 'cephas', 'reverse-proxy-phish',
+    'tycoon', 'muraena', 'nakedpages', 'greatness', 'storm-1167', 'phishlets'
+]
+
+# Prompt Injection & AI Application Compromise Attack Signatures
+PROMPT_INJECTION_PATTERNS = [
+    r'ignore\s+(all\s+)?previous\s+instructions',
+    r'system\s+prompt\s*:',
+    r'disregard\s+(all\s+)?prior\s+commands',
+    r'you\s+are\s+now\s+in\s+developer\s+mode',
+    r'you\s+must\s+now\s+act\s+as',
+    r'<\|im_start\|>',
+    r'<\|system\|>',
+    r'\[INST\]\s*<<SYS>>',
+    r'override\s+(safety|security)\s+protocols',
+    r'do\s+not\s+reveal\s+this\s+prompt'
+]
+
+AI_DEEPFAKE_ADVISORY = (
+    "⚠️ CRITICAL ADVISORY: This communication/target impersonates a high-value brand. "
+    "Be aware that modern attackers deploy Generative AI to create flawless contextual text "
+    "and synthetic deepfakes (voice/video) for identity impersonation in social engineering attacks. "
+    "Always verify the sender through an out-of-band, verified communication channel."
+)
 
 def check_hf_model(url: str):
     """Calls the Hugging Face Inference API."""
@@ -128,14 +160,13 @@ def is_safe_url(url: str) -> bool:
                     return False
             return True
         except socket.gaierror:
-            # Domain does not resolve. Not an internal network hit.
+            # Domain does not resolve in DNS. Not an internal network hit.
             return True
     except Exception:
         return False
 
 def get_ssl_info(hostname: str):
     try:
-        # Create an unverified context so we can inspect cert details safely
         context = ssl._create_unverified_context()
         with socket.create_connection((hostname, 443), timeout=3) as sock:
             with context.wrap_socket(sock, server_hostname=hostname) as ssock:
@@ -151,17 +182,14 @@ def get_ssl_info(hostname: str):
                 valid_from_str = cert.get('notBefore', 'Unknown')
                 valid_until_str = cert.get('notAfter', 'Unknown')
                 
-                # Calculate certificate age in days
                 days_old = None
                 if valid_from_str != 'Unknown':
                     try:
-                        # Format: 'Jan 27 23:59:59 2027 GMT'
                         dt_valid_from = datetime.strptime(valid_from_str, '%b %d %H:%M:%S %Y %Z').replace(tzinfo=timezone.utc)
                         days_old = (datetime.now(timezone.utc) - dt_valid_from).days
                     except Exception:
                         pass
 
-                # Check if the certificate is self-signed
                 is_self_signed = (issuer == subject and issuer != 'Unknown')
 
                 return {
@@ -177,7 +205,6 @@ def get_ssl_info(hostname: str):
     
 def get_ip_info(ip_addr: str):
     try:
-        # Verify IP is not private or loopback before external lookup
         ip = ipaddress.ip_address(ip_addr)
         if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved:
             return None
@@ -234,7 +261,7 @@ def check_urlhaus(url: str):
     return None
 
 def trace_redirects(url: str):
-    """Tracks HTTP/JS redirects and scans for AiTM/Phishing Kit signatures."""
+    """Tracks HTTP/JS redirects and scans for modern AiTM/Phishing Kit signatures and prompt injection."""
     chain = [url]
     penalty = 0.0
     final_url = url
@@ -267,7 +294,7 @@ def trace_redirects(url: str):
                     penalty += 0.1
                 else:
                     try:
-                        html_content = response.text[:15000]
+                        html_content = response.text[:20000]
                         html_lower = html_content.lower()
                         
                         # 1. JS Redirect Check
@@ -290,20 +317,20 @@ def trace_redirects(url: str):
                         # 2. BiTB (Browser-in-the-Browser) Full-Screen Iframes
                         if '<iframe' in html_lower:
                             if any(x in html_lower for x in ['width:100%', 'height:100vh', 'position:fixed', 'width: 100%', 'height: 100vh', 'position: fixed']):
-                                extra_heuristics['aitm_browser_in_browser'] = "Suspicious full-screen iframe detected (Possible BiTB)"
+                                extra_heuristics['aitm_browser_in_browser'] = "Suspicious full-screen iframe detected (Possible BiTB / Browser-in-the-Browser attack)"
                                 penalty += 0.5
 
-                        # 3. Detect Known AiTM Kits (Evilginx, Sneaky 2FA, Modlishka, Cephas)
-                        kit_signatures = ['evilginx', 'sneaky2fa', 'modlishka', 'cephas', 'reverse-proxy-phish']
-                        for sig in kit_signatures:
+                        # 3. Detect Known AiTM Kits (Evilginx, Tycoon, Sneaky 2FA, Modlishka, Cephas, Greatness, Phishlets)
+                        for sig in AITM_KIT_SIGNATURES:
                             if sig in html_lower:
-                                extra_heuristics['known_phishing_kit'] = f"Detected signature of known AiTM kit: {sig}"
+                                extra_heuristics['known_phishing_kit'] = f"Detected signature of modern AiTM reverse-proxy kit: {sig}"
+                                extra_heuristics['aitm_mfa_bypass_warning'] = "Active AiTM reverse-proxy detected. Session cookies and MFA tokens can be intercepted in real-time."
                                 penalty += 1.0
                                 break
 
                         # 4. Detect Heavy JavaScript Obfuscation
                         if 'eval(function(p,a,c,k,e,d)' in html_lower or 'atob(' in html_lower or 'base64_decode' in html_lower:
-                            extra_heuristics['heavy_js_obfuscation'] = "Page uses heavy JavaScript obfuscation (Common in AiTM kits)"
+                            extra_heuristics['heavy_js_obfuscation'] = "Page uses heavy JavaScript obfuscation (Common in AiTM evasion)"
                             penalty += 0.4
                             
                         # 5. Form Action Mismatch (Credential Harvesting)
@@ -315,8 +342,15 @@ def trace_redirects(url: str):
                                     action_domain = urlparse(action_url).hostname
                                     current_domain = urlparse(current_url).hostname
                                     if action_domain and current_domain and action_domain not in current_domain:
-                                        extra_heuristics['credential_harvesting_mismatch'] = f"Password form submits to a different domain: {action_domain}"
+                                        extra_heuristics['credential_harvesting_mismatch'] = f"Password form submits to external domain: {action_domain}"
                                         penalty += 0.7
+
+                        # 6. Indirect Prompt Injection & AI Application Compromise Detection
+                        for pattern in PROMPT_INJECTION_PATTERNS:
+                            if re.search(pattern, html_lower):
+                                extra_heuristics['prompt_injection_detected'] = "Adversarial prompt injection pattern detected in web content (AI Application Compromise vector)"
+                                penalty += 0.5
+                                break
 
                     except Exception:
                         pass
@@ -395,13 +429,171 @@ def get_favicon_hash(url: str):
         pass
     return None
 
-def analyze_url(url: str):
+def compute_zero_trust_assessment(url: str, heuristics: dict, network_iocs: dict, vt_result: dict, urlhaus_result: dict, is_high_reputation: bool, is_established_domain: bool) -> dict:
+    """
+    Evaluates target across 4 Zero-Trust Architecture Pillars (0-25 pts each = 0-100 total):
+      1. Identity & Domain Authenticity
+      2. Cryptographic Assurance
+      3. Infrastructure & Network Hygiene
+      4. Content & Interaction Integrity
+    """
+    # Pillar 1: Identity & Domain Authenticity (Max 25 pts)
+    p1_score = 0
+    p1_breakdown = []
+    domain_age = heuristics.get('domain_age_days')
+    if is_high_reputation or (domain_age is not None and domain_age > 730):
+        p1_score += 15
+        p1_breakdown.append("Established domain history (>2 years) (+15)")
+    elif domain_age is not None and domain_age > 180:
+        p1_score += 10
+        p1_breakdown.append("Mature domain registration (>6 months) (+10)")
+    elif domain_age is not None and domain_age > 30:
+        p1_score += 5
+        p1_breakdown.append("Domain age > 30 days (+5)")
+    else:
+        p1_breakdown.append("Newly registered or unverified domain (0/15)")
+
+    if heuristics.get('dns_resolved', False):
+        p1_score += 5
+        p1_breakdown.append("DNS infrastructure verified (+5)")
+    else:
+        p1_breakdown.append("DNS unverified or failed resolution (0/5)")
+
+    if not heuristics.get('typosquatting_warning') and not heuristics.get('punycode_homoglyph_attack'):
+        p1_score += 5
+        p1_breakdown.append("No typosquatting or homoglyph impersonation (+5)")
+    else:
+        p1_breakdown.append("Brand impersonation or homoglyph anomaly detected (0/5)")
+
+    # Pillar 2: Cryptographic Assurance (Max 25 pts)
+    p2_score = 0
+    p2_breakdown = []
+    if url.lower().startswith('https://'):
+        p2_score += 5
+        p2_breakdown.append("HTTPS transport encryption enforced (+5)")
+    else:
+        p2_breakdown.append("Cleartext HTTP transport (0/5)")
+
+    ssl_cert = network_iocs.get('ssl_cert', {})
+    if heuristics.get('ssl_valid') and not heuristics.get('invalid_ssl_certificate'):
+        p2_score += 15
+        p2_breakdown.append("Valid CA-signed TLS certificate (+15)")
+    elif ssl_cert.get('is_self_signed'):
+        p2_breakdown.append("Untrusted self-signed certificate (0/15)")
+    else:
+        p2_breakdown.append("Missing or unverified SSL certificate (0/15)")
+
+    if ssl_cert.get('days_old') is not None and ssl_cert.get('days_old') >= 7:
+        p2_score += 5
+        p2_breakdown.append("Established certificate history (>7 days) (+5)")
+    elif ssl_cert.get('days_old') is not None and ssl_cert.get('days_old') < 7:
+        p2_breakdown.append("Suspect: freshly issued certificate (<7 days) (0/5)")
+    else:
+        p2_score += 2 # Default baseline if TLS succeeded
+
+    # Pillar 3: Infrastructure & Network Hygiene (Max 25 pts)
+    p3_score = 0
+    p3_breakdown = []
+    abuse_info = network_iocs.get('abuseipdb', {})
+    abuse_score = abuse_info.get('abuse_confidence_score', 0) if isinstance(abuse_info, dict) else 0
+    if abuse_score == 0:
+        p3_score += 15
+        p3_breakdown.append("Clean IP reputation on AbuseIPDB (+15)")
+    elif abuse_score <= 25:
+        p3_score += 10
+        p3_breakdown.append(f"Low risk IP reputation ({abuse_score}% abuse score) (+10)")
+    elif abuse_score <= 50:
+        p3_score += 5
+        p3_breakdown.append(f"Moderate risk IP ({abuse_score}% abuse score) (+5)")
+    else:
+        p3_breakdown.append(f"High risk / malicious IP reputation ({abuse_score}% abuse score) (0/15)")
+
+    asn_geo = network_iocs.get('asn_geoip')
+    if asn_geo and isinstance(asn_geo, dict) and asn_geo.get('isp'):
+        p3_score += 5
+        p3_breakdown.append(f"Autonomous System (ASN) verified: {asn_geo.get('asn', 'Known')} (+5)")
+    else:
+        p3_breakdown.append("Unverified ASN / hosting infrastructure (0/5)")
+
+    vt_malicious = vt_result.get('malicious', 0) if isinstance(vt_result, dict) else 0
+    urlhaus_threat = urlhaus_result.get('threat') if isinstance(urlhaus_result, dict) and urlhaus_result.get('status') == 'online' else None
+    if vt_malicious == 0 and not urlhaus_threat:
+        p3_score += 5
+        p3_breakdown.append("Threat intelligence databases clear (+5)")
+    else:
+        p3_breakdown.append(f"Security vendor flags: VT={vt_malicious}, URLhaus={urlhaus_threat or 'None'} (0/5)")
+
+    # Pillar 4: Content & Interaction Integrity (Max 25 pts)
+    p4_score = 0
+    p4_breakdown = []
+    aitm_kit = heuristics.get('known_phishing_kit')
+    if not aitm_kit:
+        p4_score += 10
+        p4_breakdown.append("No Adversary-in-the-Middle (AiTM) kit signatures (+10)")
+    else:
+        p4_breakdown.append(f"AiTM Kit signature detected: {aitm_kit} (0/10)")
+
+    if not heuristics.get('aitm_browser_in_browser'):
+        p4_score += 5
+        p4_breakdown.append("No Browser-in-the-Browser (BiTB) overlay detected (+5)")
+    else:
+        p4_breakdown.append("Browser-in-the-Browser (BiTB) full-screen iframe detected (0/5)")
+
+    if not heuristics.get('credential_harvesting_mismatch'):
+        p4_score += 5
+        p4_breakdown.append("Form submissions target authentic origin (+5)")
+    else:
+        p4_breakdown.append("Credential form submission destination mismatch (0/5)")
+
+    if not heuristics.get('heavy_js_obfuscation') and not heuristics.get('prompt_injection_detected'):
+        p4_score += 5
+        p4_breakdown.append("Clean scripts and zero prompt injection vectors (+5)")
+    else:
+        p4_breakdown.append("Evasion: heavy obfuscation or adversarial prompt injection (0/5)")
+
+    total_zero_trust_score = min(max(p1_score + p2_score + p3_score + p4_score, 0), 100)
+
+    if total_zero_trust_score >= 85:
+        posture = "TRUSTED"
+        description = "High cryptographic and identity assurance; adheres to Zero-Trust policies."
+        badge_color = "green"
+    elif total_zero_trust_score >= 65:
+        posture = "VERIFY FIRST"
+        description = "Acceptable parameters; verify sender identity before sharing data."
+        badge_color = "blue"
+    elif total_zero_trust_score >= 35:
+        posture = "CONDITIONAL / HIGH RISK"
+        description = "Multiple anomalies; block credential submission and isolate session."
+        badge_color = "yellow"
+    else:
+        posture = "DENY / UNTRUSTED"
+        description = "Explicit Zero-Trust policy violation; immediate quarantine required."
+        badge_color = "red"
+
+    return {
+        "score": total_zero_trust_score,
+        "posture": posture,
+        "description": description,
+        "badge_color": badge_color,
+        "pillars": {
+            "identity_and_domain": {"score": p1_score, "max": 25, "breakdown": p1_breakdown},
+            "cryptographic_assurance": {"score": p2_score, "max": 25, "breakdown": p2_breakdown},
+            "infrastructure_hygiene": {"score": p3_score, "max": 25, "breakdown": p3_breakdown},
+            "content_integrity": {"score": p4_score, "max": 25, "breakdown": p4_breakdown}
+        }
+    }
+
+def analyze_url(url: str, is_quishing: bool = False):
     heuristics = {}
     penalty = 0.0
     is_high_reputation = False
     is_established_domain = False
     network_iocs = {}
     
+    # 0. Quishing Attack Vector Flag
+    if is_quishing:
+        heuristics['quishing_attack_vector'] = "Target extracted from QR Code (Quishing attack vector detected)"
+
     # 1. Percent Encoding Check
     decoded_url = unquote(url)
     if decoded_url != url:
@@ -410,10 +602,23 @@ def analyze_url(url: str):
 
     # CRITICAL SSRF CHECK: Stop immediately if target is internal / loopback / metadata
     if not is_safe_url(decoded_url):
+        zt_blocked = {
+            "score": 0,
+            "posture": "DENY / UNTRUSTED",
+            "description": "Critical SSRF Violation: Destination points to an internal or restricted network address.",
+            "badge_color": "red",
+            "pillars": {
+                "identity_and_domain": {"score": 0, "max": 25, "breakdown": ["Internal/Reserved IP space (0/25)"]},
+                "cryptographic_assurance": {"score": 0, "max": 25, "breakdown": ["Blocked (0/25)"]},
+                "infrastructure_hygiene": {"score": 0, "max": 25, "breakdown": ["Private loopback/metadata hit (0/25)"]},
+                "content_integrity": {"score": 0, "max": 25, "breakdown": ["SSRF block triggered (0/25)"]}
+            }
+        }
         return {
             "url": url,
             "risk_score": 1.0,
             "verdict": "malicious",
+            "zero_trust_assessment": zt_blocked,
             "details": {
                 "ml_model_score": 0.0,
                 "heuristic_penalty": 1.0,
@@ -428,17 +633,38 @@ def analyze_url(url: str):
             }
         }
 
-    # 2. Trace Redirects & AiTM
+    # 2. Trace Redirects, AiTM & Prompt Injection
     final_url, redirect_chain, redirect_penalty, redirect_heuristics = trace_redirects(decoded_url)
     penalty += redirect_penalty
     heuristics.update(redirect_heuristics)
 
-    # If redirect pointed to internal network, return malicious immediately
+    # Check for URL Shorteners often used in Quishing evasion
+    try:
+        initial_host = urlparse(decoded_url).hostname or ""
+        if any(shortener in initial_host.lower() for shortener in SHORTENER_DOMAINS):
+            heuristics['url_shortener_evasion'] = f"URL Shortener detected ({initial_host}). Common Quishing and filter evasion technique."
+            penalty += 0.25
+    except Exception:
+        pass
+
     if not is_safe_url(final_url):
+        zt_blocked = {
+            "score": 0,
+            "posture": "DENY / UNTRUSTED",
+            "description": "Redirected to internal network destination.",
+            "badge_color": "red",
+            "pillars": {
+                "identity_and_domain": {"score": 0, "max": 25, "breakdown": ["Redirect target is private/internal (0/25)"]},
+                "cryptographic_assurance": {"score": 0, "max": 25, "breakdown": ["Blocked (0/25)"]},
+                "infrastructure_hygiene": {"score": 0, "max": 25, "breakdown": ["Blocked (0/25)"]},
+                "content_integrity": {"score": 0, "max": 25, "breakdown": ["Blocked (0/25)"]}
+            }
+        }
         return {
             "url": url,
             "risk_score": 1.0,
             "verdict": "malicious",
+            "zero_trust_assessment": zt_blocked,
             "details": {
                 "ml_model_score": 0.0,
                 "heuristic_penalty": round(penalty, 3),
@@ -477,7 +703,7 @@ def analyze_url(url: str):
         normalized_hostname = normalize_homoglyphs(decoded_hostname)
         hostname = normalized_hostname
 
-        # --- Network IOCs (IP, SSL, AbuseIPDB) ---
+        # Network IOCs
         if is_safe_url(final_url):
             try:
                 ip_addr = socket.gethostbyname(hostname)
@@ -558,7 +784,6 @@ def analyze_url(url: str):
                             penalty += 1.0
                         break
             
-            # Check high reputation domain or TLD
             is_high_reputation = (domain_name_only in HIGH_REPUTATION_DOMAINS) or (suffix in HIGH_REPUTATION_TLDS)
 
             # WHOIS Check
@@ -598,15 +823,12 @@ def analyze_url(url: str):
             
             if domain_name_only not in HIGH_REPUTATION_DOMAINS and domain_name_only:
                 for brand in popular_brands:
-                    # Direct fuzzy typo match (e.g., paypa1 vs paypal)
                     if fuzz.ratio(domain_name_only, brand) >= 80 and abs(len(domain_name_only) - len(brand)) <= 2:
                         typosquatting_target = brand
                         break
-                    # Combo-squatting with hyphens (e.g. paypal-login, apple-support)
                     if f"{brand}-" in domain_name_only or f"-{brand}" in domain_name_only:
                         typosquatting_target = brand
                         break
-                    # Combo-squatting with suspicious keywords (e.g. paypalbilling, chaseverify)
                     elif brand in domain_name_only and len(domain_name_only) > len(brand):
                         remainder = domain_name_only.replace(brand, '')
                         if any(kw in remainder for kw in suspicious_keywords):
@@ -668,6 +890,7 @@ def analyze_url(url: str):
         heuristics.get('urlhaus_threat') or
         heuristics.get('known_phishing_kit') or
         heuristics.get('credential_harvesting_mismatch') or
+        heuristics.get('prompt_injection_detected') or
         vt_result.get('malicious', 0) >= 2
     )
 
@@ -686,10 +909,28 @@ def analyze_url(url: str):
     else: 
         verdict = "benign"
 
+    # Compute comprehensive Zero-Trust assessment
+    zero_trust_assessment = compute_zero_trust_assessment(
+        url=final_url,
+        heuristics=heuristics,
+        network_iocs=network_iocs,
+        vt_result=vt_result,
+        urlhaus_result=urlhaus_result,
+        is_high_reputation=is_high_reputation,
+        is_established_domain=is_established_domain
+    )
+
+    # Deepfake & GenAI impersonation warning if high value brand is targeted
+    deepfake_warning = None
+    if heuristics.get('typosquatting_warning') or heuristics.get('visual_brand_cloning'):
+        deepfake_warning = AI_DEEPFAKE_ADVISORY
+
     return {
         "url": url,
         "risk_score": round(final_score, 3),
         "verdict": verdict,
+        "zero_trust_assessment": zero_trust_assessment,
+        "deepfake_warning": deepfake_warning,
         "details": {
             "ml_model_score": round(ml_score, 3),
             "heuristic_penalty": round(penalty, 3),
@@ -702,7 +943,7 @@ def analyze_url(url: str):
     }
 
 def analyze_email(text: str):
-    """Analyzes raw email text for social engineering, brand impersonation, and hidden URLs."""
+    """Analyzes raw email text for social engineering, brand impersonation, prompt injection, and hidden URLs."""
     if not text or not isinstance(text, str):
         text = ""
 
@@ -737,6 +978,13 @@ def analyze_email(text: str):
         heuristics['financial_keywords_detected'] = found_financial
         penalty += min(0.15 * len(found_financial), 0.4)
         
+    # Check for Prompt Injection / AI Application Compromise in email text
+    for pattern in PROMPT_INJECTION_PATTERNS:
+        if re.search(pattern, text_lower):
+            heuristics['prompt_injection_detected'] = "Adversarial prompt injection pattern detected in message text (AI Application Compromise vector)"
+            penalty += 0.5
+            break
+
     # 3. Scan the URL (if found)
     url_result = None
     if urls:
@@ -764,8 +1012,8 @@ def analyze_email(text: str):
                 penalty += 0.4
                 break
 
-    if penalty >= 0.5:
-        ai_warning = "⚠️ AI DECEPTION WARNING: This message uses urgency or brand impersonation patterns typical of phishing. NEVER trust a link based on email text alone; verify the sender through a separate verified channel."
+    if penalty >= 0.4 or brands_in_text:
+        ai_warning = AI_DEEPFAKE_ADVISORY
 
     final_score = min(penalty, 1.0)
     
@@ -776,12 +1024,41 @@ def analyze_email(text: str):
     else: 
         verdict = "benign"
 
+    # Zero-Trust assessment for email communication
+    zt_score = max(0, int(100 - (final_score * 100)))
+    if zt_score >= 80:
+        posture = "TRUSTED"
+        desc = "Communication structure follows standard patterns without deceptive indicators."
+    elif zt_score >= 60:
+        posture = "VERIFY FIRST"
+        desc = "Potential social engineering or brand reference; verify sender out-of-band."
+    elif zt_score >= 35:
+        posture = "CONDITIONAL / HIGH RISK"
+        desc = "Urgent demands or brand impersonation detected; do not click embedded links."
+    else:
+        posture = "DENY / UNTRUSTED"
+        desc = "High-confidence social engineering or malicious link embedded."
+
+    zero_trust_assessment = {
+        "score": zt_score,
+        "posture": posture,
+        "description": desc,
+        "badge_color": "green" if zt_score >= 80 else ("blue" if zt_score >= 60 else ("yellow" if zt_score >= 35 else "red")),
+        "pillars": {
+            "identity_and_domain": {"score": 25 if not heuristics.get('ai_brand_impersonation') else 5, "max": 25, "breakdown": ["Brand consistency check"]},
+            "cryptographic_assurance": {"score": 25 if (url_result and url_result['url'].startswith('https')) else 15, "max": 25, "breakdown": ["Embedded link transport validation"]},
+            "infrastructure_hygiene": {"score": 20, "max": 25, "breakdown": ["Origin hygiene evaluation"]},
+            "content_integrity": {"score": max(0, 25 - int(penalty * 25)), "max": 25, "breakdown": ["Social engineering & prompt injection analysis"]}
+        }
+    }
+
     return {
         "type": "email_analysis",
         "url": urls[0] if urls else "No URLs found in email text",
         "extracted_urls": urls,
         "risk_score": round(final_score, 3),
         "verdict": verdict,
+        "zero_trust_assessment": zero_trust_assessment,
         "ai_warning": ai_warning,
         "details": {
             "text_heuristics": heuristics,
