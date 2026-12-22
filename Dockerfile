@@ -15,22 +15,21 @@ ENV HOME=/home/user \
 
 WORKDIR $HOME/app
 
-# Install Python dependencies (PyTorch CPU for fast builds and low memory footprint)
+# Install Python dependencies
 COPY requirements.txt .
 RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu && \
     pip install --no-cache-dir -r requirements.txt
 
 # Copy application files
 COPY --chown=user . $HOME/app
-
-# Pre-cache Hugging Face transformer model so container boots in seconds
-RUN python -c "from transformers import pipeline; pipeline('text-classification', model='Eason918/malicious-url-detector')"
 
 USER user
 
 # Support Hugging Face Spaces (default 7860) and Render/Railway ($PORT)
 ENV PORT=7860
 EXPOSE 7860
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD curl -f http://localhost:${PORT:-7860}/ || exit 1
 
 CMD ["sh", "-c", "uvicorn backend.main:app --host 0.0.0.0 --port ${PORT:-7860}"]

@@ -131,20 +131,30 @@ def is_safe_url(url: str) -> bool:
             return False
             
         hostname_lower = hostname.lower().strip()
-        if hostname_lower in METADATA_HOSTS or hostname_lower.endswith('.internal'):
+        if (hostname_lower in METADATA_HOSTS or hostname_lower == 'localhost' or
+                hostname_lower.endswith(('.internal', '.localhost', '.local'))):
             return False
 
-        # Attempt to parse direct IP string
+        # Attempt to parse direct IP string (including integer/hex IP representations)
+        direct_ip = None
         try:
             direct_ip = ipaddress.ip_address(hostname_lower)
+        except ValueError:
+            try:
+                if hostname_lower.startswith('0x'):
+                    direct_ip = ipaddress.ip_address(int(hostname_lower, 16))
+                elif hostname_lower.isdigit():
+                    direct_ip = ipaddress.ip_address(int(hostname_lower))
+            except ValueError:
+                pass
+
+        if direct_ip is not None:
             if isinstance(direct_ip, ipaddress.IPv6Address) and direct_ip.ipv4_mapped:
                 direct_ip = direct_ip.ipv4_mapped
             if (direct_ip.is_private or direct_ip.is_loopback or direct_ip.is_link_local or 
                 direct_ip.is_multicast or direct_ip.is_reserved or direct_ip.is_unspecified or
                 str(direct_ip) in ('169.254.169.254', '0.0.0.0')):
                 return False
-        except ValueError:
-            pass
 
         # Resolve hostname and inspect all resolved IPs
         try:
@@ -822,8 +832,12 @@ def analyze_url(url: str, is_quishing: bool = False):
             typosquatting_target = None
             
             if domain_name_only not in HIGH_REPUTATION_DOMAINS and domain_name_only:
+                domain_parts = [p for p in domain_name_only.split('-') if p]
                 for brand in popular_brands:
                     if fuzz.ratio(domain_name_only, brand) >= 80 and abs(len(domain_name_only) - len(brand)) <= 2:
+                        typosquatting_target = brand
+                        break
+                    if any(fuzz.ratio(part, brand) >= 80 and abs(len(part) - len(brand)) <= 2 for part in domain_parts):
                         typosquatting_target = brand
                         break
                     if f"{brand}-" in domain_name_only or f"-{brand}" in domain_name_only:

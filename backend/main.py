@@ -15,9 +15,14 @@ from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.util import get_remote_address
 from slowapi.errors import RateLimitExceeded
 
-from pdf_generator import generate_pdf
-from detector import analyze_url, analyze_email
-import database
+try:
+    from backend.pdf_generator import generate_pdf
+    from backend.detector import analyze_url, analyze_email
+    from backend import database
+except ImportError:
+    from pdf_generator import generate_pdf
+    from detector import analyze_url, analyze_email
+    import database
 
 # Initialize the database when the server starts
 @asynccontextmanager
@@ -77,7 +82,7 @@ class URLRequest(BaseModel):
         v = v.strip()
         if len(v) > 2048:
             raise ValueError("URL is too long (max 2048 characters)")
-        if not validators.url(v):
+        if not v.lower().startswith(('http://', 'https://')) or not validators.url(v):
             raise ValueError("Invalid URL format. Must start with http:// or https://")
         return v
 
@@ -134,21 +139,27 @@ def scan_url_stix(request: Request, url_request: URLRequest):
     return stix_bundle
 
 @app.get("/history")
-def get_scan_history(limit: int = 50):
+@limiter.limit("30/minute")
+def get_scan_history(request: Request, limit: int = 50):
     return database.get_history(limit=limit)
 
 @app.delete("/history")
-def clear_scan_history():
+@limiter.limit("10/minute")
+def clear_scan_history(request: Request):
     database.clear_history()
     return {"message": "History cleared successfully"}
 
 @app.delete("/history/{scan_id}")
-def delete_single_scan(scan_id: int):
+@limiter.limit("20/minute")
+def delete_single_scan(request: Request, scan_id: int):
+    if scan_id <= 0:
+        return JSONResponse(status_code=400, content={"error": "Invalid scan ID"})
     database.delete_scan(scan_id)
     return {"message": f"Scan {scan_id} deleted successfully"}
 
 @app.post("/feedback")
-def submit_feedback(feedback_req: FeedbackRequest):
+@limiter.limit("20/minute")
+def submit_feedback(request: Request, feedback_req: FeedbackRequest):
     database.update_feedback(feedback_req.scan_id, feedback_req.feedback)
     return {"message": "Feedback recorded successfully"}
 
