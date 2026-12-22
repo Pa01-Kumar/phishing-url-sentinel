@@ -313,7 +313,7 @@ const API_BASE = window.API_BASE ||
         ? window.location.origin
         : (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
             ? 'http://127.0.0.1:8000'
-            : ''));
+            : 'https://phishing-url-sentinel-1.onrender.com'));
 
 let currentScanData = null;
 
