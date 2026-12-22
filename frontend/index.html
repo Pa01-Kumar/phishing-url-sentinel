@@ -209,7 +209,7 @@ body{font-size:var(--type-body);line-height:1.6}
           <p class="text-gray-400 text-xs mb-2">Live Website Preview</p>
           <div class="w-full h-64 bg-gray-900 rounded-lg overflow-hidden border border-gray-700 flex items-center justify-center relative">
             <div id="imageLoading" class="absolute text-gray-500 text-sm animate-pulse">Generating Preview...</div>
-            <img id="websiteImage" src="" alt="Website Screenshot" class="w-full h-full object-cover object-top hidden" onload="document.getElementById('imageLoading').style.display='none'; this.classList.remove('hidden');">
+            <img id="websiteImage" src="" alt="Website Screenshot" class="w-full h-full object-cover object-top hidden">
           </div>
         </div>
 
@@ -569,6 +569,10 @@ function displayResult(data) {
         rawFinalUrl = rawFinalUrl.split('->').pop().trim();
     }
 
+    if (window._previewTimer) {
+        clearTimeout(window._previewTimer);
+        window._previewTimer = null;
+    }
     if (rawFinalUrl && rawFinalUrl.startsWith('http') && !rawFinalUrl.includes('⛔')) {
         try {
             const urlObj = new URL(rawFinalUrl);
@@ -576,7 +580,35 @@ function displayResult(data) {
             screenshotContainer.classList.remove('hidden');
             websiteImage.classList.add('hidden');
             imageLoading.style.display = 'block';
-            websiteImage.src = `https://image.thum.io/get/width/800/crop/600/${encodeURIComponent(safeUrl)}?t=${Date.now()}`;
+            imageLoading.classList.add('animate-pulse');
+            imageLoading.textContent = 'Generating Preview...';
+
+            const showPreviewFallback = (msg) => {
+                if (window._previewTimer) {
+                    clearTimeout(window._previewTimer);
+                    window._previewTimer = null;
+                }
+                websiteImage.classList.add('hidden');
+                imageLoading.style.display = 'block';
+                imageLoading.classList.remove('animate-pulse');
+                imageLoading.textContent = msg;
+            };
+
+            websiteImage.onload = () => {
+                if (window._previewTimer) {
+                    clearTimeout(window._previewTimer);
+                    window._previewTimer = null;
+                }
+                imageLoading.style.display = 'none';
+                websiteImage.classList.remove('hidden');
+            };
+            websiteImage.onerror = () => showPreviewFallback('Live preview unavailable for this URL.');
+            window._previewTimer = setTimeout(() => {
+                websiteImage.removeAttribute('src');
+                showPreviewFallback('Live preview timed out.');
+            }, 8000);
+
+            websiteImage.src = `https://image.thum.io/get/width/800/crop/600/noanimate/${safeUrl}`;
         } catch (e) { screenshotContainer.classList.add('hidden'); }
     } else { screenshotContainer.classList.add('hidden'); }
 
